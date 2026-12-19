@@ -24,6 +24,7 @@
 #undef min
 #undef max
 #include "phaser.h"
+#include "sampler_voice.h"
 #include <limits>
 
 static int g_fails = 0;
@@ -845,6 +846,36 @@ static void test_play_pos_wrap() {
 	std::printf("play_pos wrap %.0f beats ok (7/4 step %.5f, 256-beat step %.5f)\n", kPlayPosWrapBeats, match, broken);
 }
 
+static void test_sampler_zones() {
+	SamplerZone z;
+	z.enabled = 1;
+	z.keyLo = 60;
+	z.keyHi = 71;
+	z.velLo = 0.f;
+	z.velHi = 10.f;
+	z.root = 60;
+	z.track = 1;
+	z.layerLo = 1.f;
+	z.layerHi = 0.f;
+	z.layerGain = 1.f;
+	if (samplerMatchZone(&z, 1, 60, 5.f) != 0)
+		fail("zone matches the root note");
+	if (samplerMatchZone(&z, 1, 84, 5.f) != -1)
+		fail("zone rejects a note outside the key range");
+	if (samplerMatchZone(&z, 1, 60, 11.f) != -1)
+		fail("zone rejects a velocity above the range");
+	z.track = 0;
+	if (std::fabs(samplerPitchRatio(z, 72) - 1.f) > 1e-5f)
+		fail("pitch tracking off holds the root");
+	z.track = 1;
+	if (std::fabs(samplerPitchRatio(z, 72) - 2.f) > 1e-3f)
+		fail("one octave above the root is double speed");
+	if (samplerVoiceCount(0, 0) != 1 || samplerVoiceCount(7, 3) != 7 || samplerVoiceCount(20, 4) != 16)
+		fail("voice count does not follow XFX Wave and XFX F-35");
+	if (!g_fails)
+		std::printf("sampler zones ok\n");
+}
+
 static double rms2(const std::vector<float>& a, const std::vector<float>& b, int skip) {
 	double s = 0;
 	int n = 0;
@@ -1438,8 +1469,20 @@ static void test_chorus_feedback_ceiling() {
 
 int main() {
 	extern int chainCheckLeaks();
+	extern int samplerCheckLeaks();
 	if (std::getenv("LEAK_ONLY")) {
-		return chainCheckLeaks();
+		int fails = chainCheckLeaks();
+		fails += samplerCheckLeaks();
+		return fails ? 1 : 0;
+	}
+	if (std::getenv("SAMPLER_ONLY")) {
+		extern int samplerCheckAll(const char* pluginDir);
+		const char* pluginDir = std::getenv("CHAIN_PLUGIN_DIR");
+		if (!pluginDir)
+			pluginDir = ".";
+		int samplerFails = samplerCheckAll(pluginDir);
+		std::printf("sampler-only fails %d\n", samplerFails);
+		return samplerFails ? 1 : 0;
 	}
 	const char* names[] = {"comp", "eq", "chorus", "phaser", "dist", "delay", "reverb"};
 	for (int sr : {44100, 48000}) {
@@ -1459,6 +1502,15 @@ int main() {
 		test_phaser_square(sr);
 	}
 	test_play_pos_wrap();
+	test_sampler_zones();
+#ifdef SAMPLER_SELF_TEST
+	{
+		int bad = samplerAlignSelfTest();
+		std::printf("sampler align self-test mismatches %d\n", bad);
+		if (bad != 0)
+			fail("resample alignment search disagreed with the scalar search");
+	}
+#endif
 	test_spread_dc();
 	test_chorus_spread_level();
 	test_chorus_cubic();
@@ -1556,7 +1608,12 @@ int main() {
 		std::printf("%d play-pos failure(s)\n", playFails);
 		return 1;
 	}
-	extern int chainCheckLeaks();
+	extern int samplerCheckAll(const char* pluginDir);
+	int samplerFails = samplerCheckAll(pluginDir);
+	if (samplerFails) {
+		std::printf("%d sampler failure(s)\n", samplerFails);
+		return 1;
+	}
 	extern int chainCheckBypass();
 	extern int chainCheckEnable();
 	extern int chainCheckFinite();
@@ -1568,6 +1625,7 @@ int main() {
 	if (chainCheckBypassBeat()) return 1;
 	if (chainCheckLowRate()) return 1;
 	if (chainCheckLeaks()) return 1;
+	if (samplerCheckLeaks()) return 1;
 	std::printf("all checks passed\n");
 	return 0;
 }

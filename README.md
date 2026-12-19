@@ -10,6 +10,24 @@ The effect code is Blamsoft's own, brought over from Expanse (compressor, EQ, ph
 
 Poly cables on IN L, IN R, SIDE, and the CV inputs are summed to one channel; the module is not polyphonic.
 
+## XFX Sampler
+
+XFX Sampler is the second module in Blamsoft XFX. The module slug is `Sampler` and the display name stays XFX Sampler. It is a 24 HP sampler. MODE is One-shot, One-shot gated, Loop, and Loop gated. A new module opens in One-shot. The alpha does not keep cables or play mode from an older Sampler patch. One-shot, One-shot gated, and Loop gated play one voice per GATE and V/OCT channel, up to 16, pitched from ROOT. VEL is a dedicated velocity jack. ATTACK, RELEASE, and the VEL trim shape the note. LISTEN, in the audio row between IN II and SYNC, passes the input through to the output in every play mode. It records into paged stereo buffers A and B, up to 120 seconds. A and B tabs select the buffer. LOAD, drag and drop, and CROP put a sample in the buffer. CROP trims silence. The Engine switch is OFF, RESAMPLE, or GRANULAR, and those names are on the display. Blur is per voice. Overdub, multiply, divide, insert, reverse, replace, dynamic record, and sync remain. Buffer edits are undone from Rack's Edit menu. Opening a patch does not add an undo step. Multiply, Divide, Slices, Slice, Direction, Fit length, and Fit mode are on the right-click menu. Load and save are WAV files. With SYNC patched, Loop and Loop gated play locked to that clock, including a mono gate held high or rising once, and the PLAY transport, so the Start-to-End region lasts the chosen number of beats. A loaded sample can be fitted to 1, 2, 4, 8, 16, 32, or 64 beats. SYNC unpatched leaves playback as it was. One-shot notes are not tempo-fitted.
+
+Playback follows the same polyphony as XFX Wave and XFX F-35. The channel count is the wider of the V/OCT input, the GATE jack, and the VEL jack, at least 1, and at most 16. V/OCT, GATE, and VEL are the first three jacks on the upper row, then CV 1, CV 2, and CV 3. The audio row is IN I, IN II, LISTEN, SYNC, REC, EOC, OUT I, and OUT II. EOC is the end-of-cycle pulse. Each channel has its own voice, allocated up front. V/OCT uses `60 + 12 * volts`, so 0 V is unity pitch. A per-channel cable uses that channel, and a shorter cable falls back to channel 0, as XFX F-35 does for its frequency CV. The right-click menu can sum the voices to one stereo pair. XFX Wave and XFX F-35 do not have that switch.
+
+Key zones, edited from the right-click menu and stored in the patch, map a key range and a velocity range onto a slice of the loop. Velocity comes from a CV input assigned to Velocity, 0 to 10 V. Pitch tracking is per zone, relative to a root note. The recorder itself stays mono, and polyphonic audio inputs are summed into it.
+
+RESAMPLE is the time-stretch reader: Pitch and V/Oct change pitch only, and Speed and tempo-fit change timing only. The playhead stays on that Speed clock.
+
+Product manual: [docs/XFX-Sampler-manual.md](docs/XFX-Sampler-manual.md).
+
+Headless checks, including the Chain checks:
+
+```
+RACK_DIR=/path/to/Rack-SDK sh tests/run_harness.sh
+```
+
 ## Changelog
 
 ### 2.0.6
@@ -88,3 +106,5 @@ Panel lettering is outlined from these fonts in the panel SVGs. The chain displa
 - **Segment14** (`res/Segment14.ttf`) — Copyright (c) 2009 Paul Flo Williams (paul@frixxon.co.uk), with Reserved Font Name Segment14, SIL Open Font License 1.1. The license text is embedded in the font file.
 
 These components keep their own licenses.
+
+- **dr_wav** (`src/dr_wav.h`) — WAV reader and writer by David Reid, public domain. Used by XFX Sampler for load and save.

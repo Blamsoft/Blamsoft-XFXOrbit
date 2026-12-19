@@ -17,6 +17,8 @@ public:
 	inline int offset();
 	inline void clear();
 	inline void sync();
+	// Head back to 0, and zero only the samples a new slice's filter tail reads.
+	inline void rewind(int guard);
 	inline float4x32 delayed(TJBox_Float32 d);
 };
 
@@ -76,6 +78,19 @@ inline void circular_buffer_t::clear(void) {
 
 inline void circular_buffer_t::sync(void) {
 	tail = head;
+}
+
+inline void circular_buffer_t::rewind(int guard) {
+	head = 0;
+	tail = 0;
+	if (guard < 1)
+		guard = 1;
+	if (guard > buffer_size)
+		guard = buffer_size;
+	for (int i = 0; i < guard; i++) {
+		samples[i] = zeros;
+		samples[buffer_size - 1 - i] = zeros;
+	}
 }
 
 inline float4x32 circular_buffer_t::delayed(TJBox_Float32 d) {

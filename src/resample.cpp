@@ -65,6 +65,11 @@ resample_t::~resample_t() {
 	delete[] h;
 }
 
+void resample_t::reset() {
+	index_up = 0.0;
+	index_dn = 0.0;
+}
+
 void resample_t::create_window(int number_of_zero_crossings) {
 	int h_size = SAMPLES_PER_ZERO_CROSSING*number_of_zero_crossings;
 	int M = 2*h_size;
@@ -92,8 +97,15 @@ int resample_t::ccrma(circular_buffer_t *input,
 	double i_double = 0.0;
 	// latency calculation
 	int k_max;
+	if (!(rho > 1.0e-8) || rho > 1.0e6)
+		rho = 1.0;
 	if (downsampling) { // down
-		k_max = (int)ceil(NUMBER_OF_ZERO_CROSSINGS/rho);
+		double span = (double)NUMBER_OF_ZERO_CROSSINGS / rho;
+		// A 10 V/oct jump is hundreds of times the kernel. Cap it so the
+		// read stays inside the circular buffer and the block cannot hang.
+		if (span > 4096.0)
+			span = 4096.0;
+		k_max = (int)ceil(span);
         i_double = index_dn;
 	}
 	else { // up
@@ -117,8 +129,12 @@ int resample_t::ccrma(circular_buffer_t *input,
 		}
 		TJBox_Float32 l_TJBox_Float32 = frac*l_TJBox_Float32_incr;
 		int k = 0;
+		if (!(l_TJBox_Float32_incr > 1.0e-6f))
+			l_TJBox_Float32 = h_size;
 		while (l_TJBox_Float32 < h_size) {
 			int l_int = (int)l_TJBox_Float32; // Always positive - floor(l_TJBox_Float32);
+			if (l_int < 0 || l_int >= h_size)
+				break;
 			TJBox_Float32 eta = l_TJBox_Float32 - l_int;
 			if (l_int+1 == h_size) {
                 TJBox_Float32 mult = (1-eta)*h[l_int];
@@ -136,8 +152,12 @@ int resample_t::ccrma(circular_buffer_t *input,
 		// right side convolution
 		l_TJBox_Float32 = (1 - frac)*l_TJBox_Float32_incr;
 		k = 0;
+		if (!(l_TJBox_Float32_incr > 1.0e-6f))
+			l_TJBox_Float32 = h_size;
 		while (l_TJBox_Float32 < h_size) {
 			int l_int = (int)l_TJBox_Float32; // Always positive - floor(l_TJBox_Float32);
+			if (l_int < 0 || l_int >= h_size)
+				break;
 			TJBox_Float32 eta = l_TJBox_Float32 - l_int;
 			if (l_int+1 == h_size) {
                 TJBox_Float32 mult = (1-eta)*h[l_int];

@@ -1852,6 +1852,7 @@ int chainCheckChainFont() {
 int chainCheckWidgets(const char* pluginDir) {
 	Context* previous = contextGet();
 	Context ctx;
+	ctx.event = new widget::EventState;
 	contextSet(&ctx);
 
 	Plugin* plugin = new Plugin;
@@ -1867,10 +1868,23 @@ int chainCheckWidgets(const char* pluginDir) {
 	XFXChainWidget* live = new XFXChainWidget(module);
 	fails += chainCheckOneWidget(live, false);
 
-	// Rack destroys framebuffer widgets through APP->window, and a live module
-	// through APP->engine. The browser has both. This check only constructs.
-	(void)preview;
-	(void)live;
+	// ~PortWidget clears cables through APP->scene when its module is set, and
+	// ~ModuleWidget deletes the module through APP->engine. The harness has neither.
+	auto release = [](XFXChainWidget* w) {
+		if (!w)
+			return;
+		for (Widget* child : w->children) {
+			if (auto* port = dynamic_cast<PortWidget*>(child))
+				port->module = NULL;
+		}
+		Module* owned = w->module;
+		w->module = NULL;
+		delete w;
+		delete owned;
+	};
+	release(preview);
+	release(live);
+	delete plugin;
 	contextSet(previous);
 	return fails;
 }

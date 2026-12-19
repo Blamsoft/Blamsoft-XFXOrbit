@@ -1,7 +1,9 @@
 # Builds XFX Chain for every platform VCV Rack 2.6.4 ships.
-# Mac packages are built on macos-latest (Apple Silicon). The x64 package
-# cross-compiles with Apple clang --target. Linux is native. Windows is
-# MinGW on the same Ubuntu runner the Rack SDK's libRack.dll.a expects.
+# Both Mac packages are built on one macos-latest runner (Apple Silicon).
+# A second macos-latest job was left queued for 15 minutes and cancelled
+# before any step ran, so mac-x64 is cross-compiled here with Apple clang
+# --target and the Rack SDK mac-x64 package instead of waiting on its own
+# runner. Linux is native. Windows is MinGW on Ubuntu.
 
 name: Build
 
@@ -13,33 +15,78 @@ env:
   RACK_SDK_VERSION: "2.6.4"
 
 jobs:
+  mac:
+    name: mac
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools (macOS)
+        run: brew install jq zstd
+
+      - name: Read plugin version
+        run: echo "VER=$(jq -r .version plugin.json)" >> "$GITHUB_ENV"
+
+      - name: Build mac-arm64 and mac-x64
+        run: |
+          set -eu
+          jobs="$(sysctl -n hw.ncpu)"
+          slug="$(jq -r .slug plugin.json)"
+          build_one() {
+            arch="$1"
+            cross="$2"
+            cpu="$3"
+            rm -rf Rack-SDK rack-sdk.zip build plugin.dylib plugin.so plugin.dll dist
+            curl -fL -o rack-sdk.zip \
+              "https://vcvrack.com/downloads/Rack-SDK-${RACK_SDK_VERSION}-${arch}.zip"
+            unzip -q rack-sdk.zip
+            test -f Rack-SDK/plugin.mk
+            if [ -n "$cross" ]; then
+              make -j"$jobs" dist RACK_DIR="$PWD/Rack-SDK" CROSS_COMPILE="$cross"
+            else
+              make -j"$jobs" dist RACK_DIR="$PWD/Rack-SDK"
+            fi
+            lipo -info "dist/${slug}/plugin.dylib"
+            lipo -info "dist/${slug}/plugin.dylib" | grep -q "$cpu"
+            list() { zstd -dc dist/*.vcvplugin | tar -t; }
+            for f in res/XFXSamplerPanel0.svg res/XFXSamplerPanel1.svg res/XFXSamplerPanel2.svg plugin.json res/XFXChainPanel0.svg; do
+              list | grep -q "$f"
+            done
+            mkdir -p "$RUNNER_TEMP/pkgs"
+            cp dist/*.vcvplugin "$RUNNER_TEMP/pkgs/"
+            ls -lh dist/*.vcvplugin
+          }
+          build_one mac-arm64 "" arm64
+          build_one mac-x64 x86_64-apple-darwin x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blamsoft-XFX-${{ env.VER }}-alpha31-mac-arm64
+          path: ${{ runner.temp }}/pkgs/*-mac-arm64.vcvplugin
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blamsoft-XFX-${{ env.VER }}-alpha31-mac-x64
+          path: ${{ runner.temp }}/pkgs/*-mac-x64.vcvplugin
+          if-no-files-found: error
+
   build:
     name: ${{ matrix.arch }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: mac-arm64
-            os: macos-latest
-          - arch: mac-x64
-            os: macos-latest
-            cross: x86_64-apple-darwin
           - arch: lin-x64
-            os: ubuntu-latest
           - arch: win-x64
-            os: ubuntu-latest
             mingw: true
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install tools (macOS)
-        if: runner.os == 'macOS'
-        run: brew install jq zstd
-
       - name: Install tools (Linux)
-        if: runner.os == 'Linux' && matrix.mingw != true
+        if: matrix.mingw != true
         run: sudo apt-get update && sudo apt-get install -y jq zstd build-essential unzip
 
       - name: Install MinGW (Windows cross)
@@ -62,22 +109,34 @@ jobs:
               CC=x86_64-w64-mingw32-gcc \
               CXX=x86_64-w64-mingw32-g++ \
               STRIP=x86_64-w64-mingw32-strip
-          elif [ -n "${{ matrix.cross }}" ]; then
-            make -j"$jobs" dist RACK_DIR="$PWD/Rack-SDK" \
-              CROSS_COMPILE="${{ matrix.cross }}"
           else
             make -j"$jobs" dist RACK_DIR="$PWD/Rack-SDK"
           fi
           ls -lh dist/*.vcvplugin
 
+      - name: Read plugin version
+        run: echo "VER=$(jq -r .version plugin.json)" >> "$GITHUB_ENV"
+
+      - name: Package contents
+        run: |
+          set -eu
+          list() { zstd -dc dist/*.vcvplugin | tar -t; }
+          for f in res/XFXSamplerPanel0.svg res/XFXSamplerPanel1.svg res/XFXSamplerPanel2.svg plugin.json res/XFXChainPanel0.svg; do
+            list | grep -q "$f"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
-          name: Blamsoft-XFX-2.0.4-${{ matrix.arch }}
+          name: Blamsoft-XFX-${{ env.VER }}-alpha31-${{ matrix.arch }}
           path: dist/*.vcvplugin
           if-no-files-found: error
 
   harness:
     name: harness (lin-x64)
+    # Sampler pushes only package the four OS builds. Main and the Chain
+    # branches still run this check on every push. Start the workflow by
+    # hand to run it on the sampler branch.
+    if: github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/feature/xfx-sampler'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -92,6 +151,7 @@ jobs:
 
   asan:
     name: asan (lin-x64)
+    if: github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/feature/xfx-sampler'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

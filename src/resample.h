@@ -13,6 +13,8 @@ public:
     int ccrma(circular_buffer_t *input,  
               circular_buffer_t *output, 
               double rho);
+    // Drop the fractional input cursor. A new slice starts at its own origin.
+    void reset();
 private:
     void create_window(int number_of_zero_crossings);
     // windowed sinc
